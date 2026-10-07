@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button';
 import { Search, Download, X, Loader2 } from 'lucide-react';
 import { timeSince } from '@/lib/time';
 import { MiniMetric, StatusIndicator } from '@/components/ui/metrics';
+import freezerImg from '../assets/freezer.svg';
+import { buildExportQuery, exportFreezerCsv, EXPORT_ERROR_MESSAGES, fmt } from '@/lib/freezerApi';
 
-const FREEZER_API_BASE = import.meta.env.VITE_FREEZER_API_BASE || '/freezer-api/v1';
+const ROW_PAGE = 100;
 
-export default function FreezerListModal({ freezers, token, onSelectFreezer, onSwitchToMap }) {
+export default function FreezerListModal({ freezers, token, onSelectFreezer, onSwitchToMap, onUnauthorized }) {
   const [search, setSearch] = useState('');
   const [showExport, setShowExport] = useState(false);
   const [exportDevice, setExportDevice] = useState('');
@@ -18,35 +20,41 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
   const [endDate, setEndDate] = useState('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [exportForbidden, setExportForbidden] = useState(false);
+  const [visibleRows, setVisibleRows] = useState(ROW_PAGE);
 
-  const freezerList = Object.values(freezers);
+  const freezerList = useMemo(() => Object.values(freezers), [freezers]);
 
   const handleExport = async () => {
     setExportError('');
+    const { error } = buildExportQuery({
+      deviceIds: exportDevice ? [exportDevice] : [],
+      startDate,
+      endDate,
+    });
+    if (error) {
+      setExportError(error);
+      return;
+    }
+
     setIsDownloading(true);
     try {
-      const params = new URLSearchParams();
-      if (exportDevice) params.set('device_id', exportDevice);
-      if (startDate) params.set('start_date', startDate);
-      if (endDate) params.set('end_date', endDate);
-
-      const url = `${FREEZER_API_BASE}/freezer-data/export/csv${params.toString() ? `?${params}` : ''}`;
-
-      const res = await fetch(url, {
-        headers: { Authorization: `Token ${token}` },
+      const { blob, filename } = await exportFreezerCsv(token, {
+        deviceIds: exportDevice ? [exportDevice] : [],
+        startDate,
+        endDate,
       });
-
-      if (!res.ok) throw new Error(`Server returned ${res.status}`);
-
-      const blob = await res.blob();
-      const filename = exportDevice ? `freezer-data-${exportDevice}.csv` : 'freezer-data-all.csv';
+      const href = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = href;
       a.download = filename;
       a.click();
-      URL.revokeObjectURL(a.href);
+      setTimeout(() => URL.revokeObjectURL(href), 0);
     } catch (err) {
-      setExportError(err.message || 'Export failed');
+      // Fixed messages only; never surface backend response bodies.
+      if (err?.kind === 'forbidden') setExportForbidden(true);
+      if (err?.kind === 'unauthorized') onUnauthorized?.();
+      setExportError(EXPORT_ERROR_MESSAGES[err?.kind] || 'Export failed');
     } finally {
       setIsDownloading(false);
     }
@@ -60,6 +68,7 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
         f.device_id?.toLowerCase().includes(q) ||
         f.batch_code?.toLowerCase().includes(q) ||
         f.serial_number?.toLowerCase().includes(q) ||
+        f.chip_mac?.toLowerCase().includes(q) ||
         f.status?.toLowerCase().includes(q)
     );
   }, [freezerList, search]);
@@ -139,11 +148,12 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
                 </div>
               </div>
 
-              {exportError && <p className="text-xs text-red-400">{exportError}</p>}
+              {exportError && <p role="alert" className="text-xs text-red-400">{exportError}</p>}
 
               <Button
                 onClick={handleExport}
-                disabled={isDownloading}
+                disabled={isDownloading || exportForbidden}
+                title={exportForbidden ? 'Admin only' : undefined}
                 className="w-full h-9 text-sm bg-cyan-500 hover:bg-cyan-600 text-white"
               >
                 {isDownloading ? (
@@ -162,7 +172,7 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setVisibleRows(ROW_PAGE); }}
               placeholder="Search by device ID, batch code..."
               className="pl-9 bg-muted/50 border-border/50 rounded-xl h-10 focus-visible:ring-cyan-400/30"
             />
@@ -182,7 +192,7 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
               </div>
             ) : (
               <div className="space-y-0.5">
-                {filtered.map((freezer) => (
+                {filtered.slice(0, visibleRows).map((freezer) => (
                   <button
                     key={freezer.device_id}
                     onClick={() => handleRowClick(freezer)}
@@ -193,29 +203,27 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
                   >
                     {/* Icon */}
                     <div className="w-10 h-10 flex items-center justify-center shrink-0 rounded-xl bg-cyan-500/10 border border-cyan-500/20">
-                      <span className="text-xl">❄️</span>
+                      <img src={freezerImg} alt="" className="w-6 h-6" />
                     </div>
 
                     {/* Info */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-foreground">{freezer.device_id}</span>
+                        <span className="text-sm font-bold text-foreground">
+                          {freezer.device_id}
+                          {freezer.batch_code && ` | ${freezer.batch_code}`}
+                        </span>
                         {freezer.status === 'offline' && freezer.last_seen && (
                           <span className="text-[10px] text-red-400">
                             · Last seen: {timeSince(freezer.last_seen, { emptyText: '' })}
                           </span>
                         )}
                       </div>
-                      {freezer.batch_code && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                          Batch: {freezer.batch_code}
-                        </p>
-                      )}
                       <div className="flex items-center gap-4 mt-2">
                         <MiniMetric label="Temperature" value={freezer.temperature} unit="°C" />
                         <MiniMetric label="Battery" value={freezer.battery_percent} unit="%" />
-                        <MiniMetric label="Energy Gen" value={freezer.energy_generation != null ? parseFloat(freezer.energy_generation.toFixed(2)) : null} unit="kWh" />
-                        <MiniMetric label="Energy Cons" value={freezer.energy_consumption != null ? parseFloat(freezer.energy_consumption.toFixed(2)) : null} unit="kWh" />
+                        <MiniMetric label="Energy Gen" value={fmt(freezer.energy_generation)} unit="kWh" />
+                        <MiniMetric label="Energy Cons" value={fmt(freezer.energy_consumption)} unit="kWh" />
                       </div>
                     </div>
 
@@ -223,6 +231,15 @@ export default function FreezerListModal({ freezers, token, onSelectFreezer, onS
                     <StatusIndicator status={freezer.status} />
                   </button>
                 ))}
+                {filtered.length > visibleRows && (
+                  <Button
+                    variant="ghost"
+                    className="w-full mt-2 text-xs"
+                    onClick={() => setVisibleRows((n) => n + ROW_PAGE)}
+                  >
+                    Show more ({filtered.length - visibleRows} remaining)
+                  </Button>
+                )}
               </div>
             )}
           </CardContent>

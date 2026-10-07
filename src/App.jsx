@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import Header from './components/Header';
 import MapView from './components/MapView';
 import VansListModal from './components/VansListModal';
@@ -7,13 +7,10 @@ import { useSensorDataRealtime } from './hooks/useSensorDataRealtime';
 import { useFreezerData } from './hooks/useFreezerData';
 import Login from './components/Login';
 
-// TEMPORARY: the freezer API is a separate backend with its own user
-// database, so most accounts that log in fine on the vehicle API get
-// rejected by the freezer API. Until that account is provisioned, fall back
-// to a shared token so freezer data stays available. NOTE this token is
-// inlined into the client bundle by Vite and is readable via DevTools by
-// anyone visiting the deployed site — remove this fallback once per-user
-// freezer login actually works.
+// Fallback freezer API token from Vercel env, used only when a user's own
+// freezer login fails (the freezer API has its own separate user database).
+// Only applied after a successful van login (see handleLogin) — never used
+// to fetch freezer data before the user has authenticated at all.
 const FREEZER_TOKEN_FALLBACK = import.meta.env.VITE_FREEZER_TOKEN || null;
 
 export default function App() {
@@ -24,7 +21,7 @@ export default function App() {
   // Manage auth state
   const [token, setToken] = useState(() => localStorage.getItem('auth_token') || null);
   const [freezerToken, setFreezerToken] = useState(
-    () => localStorage.getItem('freezer_auth_token') || FREEZER_TOKEN_FALLBACK
+    () => localStorage.getItem('freezer_auth_token') || null
   );
   const [freezerLoginError, setFreezerLoginError] = useState(null);
 
@@ -32,8 +29,9 @@ export default function App() {
     localStorage.setItem('auth_token', newToken);
     setToken(newToken);
 
-    // Prefer the real per-user token; fall back to the shared token so
-    // freezer data is still available when the freezer login fails.
+    // Van login just succeeded. Prefer the real per-user freezer token; fall
+    // back to the shared Vercel-env token so freezer data is still available
+    // when the freezer login fails.
     const resolvedFreezerToken = newFreezerToken || FREEZER_TOKEN_FALLBACK;
     if (resolvedFreezerToken) {
       localStorage.setItem('freezer_auth_token', resolvedFreezerToken);
@@ -48,6 +46,14 @@ export default function App() {
     }
   };
 
+  // The freezer API rejected our token: drop only the freezer session (the
+  // van session stays valid) and say why.
+  const handleFreezerUnauthorized = useCallback(() => {
+    localStorage.removeItem('freezer_auth_token');
+    setFreezerToken(null);
+    setFreezerLoginError('Freezer session expired — sign in again');
+  }, []);
+
   const handleLogout = () => {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('freezer_auth_token');
@@ -57,7 +63,9 @@ export default function App() {
   };
 
   const { vans, connected: vansConnected, error: vansError } = useSensorDataRealtime(token);
-  const { freezers, connected: freezersConnected, error: freezersError } = useFreezerData(freezerToken);
+  const { freezers, connected: freezersConnected, error: freezersError } = useFreezerData(freezerToken, {
+    onUnauthorized: handleFreezerUnauthorized,
+  });
 
   const connection = {
     vans: { connected: vansConnected, error: vansError },
@@ -112,6 +120,7 @@ export default function App() {
           <FreezerListModal
             freezers={freezers}
             token={freezerToken}
+            onUnauthorized={handleFreezerUnauthorized}
             onSelectFreezer={(f) => { setSelectedFreezer(f); setSelectedVan(null); }}
             onSwitchToMap={() => setActiveTab('maps')}
           />

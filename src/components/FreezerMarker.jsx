@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Marker, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import freezerImg from '../assets/freezer.svg';
 
-export default function FreezerMarker({ freezer, isSelected, onClick }) {
+function FreezerMarker({ freezer, isSelected, onClick }) {
   const map = useMap();
-  const [zoom, setZoom] = useState(map.getZoom());
+  const [zoom, setZoom] = useState(Math.round(map.getZoom()));
 
+  // zoomend (not zoom): rebuild the icon once per zoom gesture, not per frame.
   useMapEvents({
-    zoom: () => setZoom(map.getZoom()),
+    zoomend: () => setZoom(Math.round(map.getZoom())),
   });
 
   const icon = useMemo(() => {
@@ -64,3 +65,14 @@ export default function FreezerMarker({ freezer, isSelected, onClick }) {
     </Marker>
   );
 }
+
+// onClick is deliberately not compared: callers pass fresh inline arrows each
+// render, and they only forward to stable state setters.
+const sameMarker = (a, b) =>
+  a.isSelected === b.isSelected &&
+  a.freezer.device_id === b.freezer.device_id &&
+  a.freezer.latitude === b.freezer.latitude &&
+  a.freezer.longitude === b.freezer.longitude &&
+  a.freezer.status === b.freezer.status;
+
+export default memo(FreezerMarker, sameMarker);

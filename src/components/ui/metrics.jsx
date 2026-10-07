@@ -17,7 +17,8 @@ export function MetricCell({ value, unit, label, accentClass = 'text-emerald-600
 
 export function NetworkBars({ value }) {
   // Determine how many bars should be lit based on value (0-5 scale from IoT)
-  const activeBars = value >= 5 ? 4 : value >= 4 ? 3 : value >= 2 ? 2 : value >= 1 ? 1 : 0;
+  const v = Number.isFinite(value) ? value : 0;
+  const activeBars = v >= 5 ? 4 : v >= 4 ? 3 : v >= 2 ? 2 : v >= 1 ? 1 : 0;
 
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0">

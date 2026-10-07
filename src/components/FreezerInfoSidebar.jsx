@@ -14,6 +14,7 @@ import {
   Hash,
 } from 'lucide-react';
 import { timeSince } from '@/lib/time';
+import { fmt } from '@/lib/freezerApi';
 import { NetworkBars, MetricCell, StatRow } from '@/components/ui/metrics';
 
 export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
@@ -52,26 +53,30 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
                 <h2 className="text-xl font-bold text-foreground tracking-tight">
                   {freezer.device_id}
                 </h2>
-                <p className="text-[13px] text-muted-foreground mt-0.5">Freezer Unit</p>
+                <p className="text-[13px] text-muted-foreground mt-0.5">
+                  Freezer Unit{freezer.power_state ? ` · ${freezer.power_state === 'on' ? 'On' : 'Off'}` : ''}
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1">
                   <BatteryMedium
                     className={cn(
                       'w-5 h-5',
-                      (freezer.battery_percent ?? 0) > 50
-                        ? 'text-emerald-500'
-                        : (freezer.battery_percent ?? 0) > 20
-                          ? 'text-amber-500'
-                          : 'text-red-500'
+                      freezer.battery_percent === null || freezer.battery_percent === undefined
+                        ? 'text-muted-foreground'
+                        : freezer.battery_percent > 50
+                          ? 'text-emerald-500'
+                          : freezer.battery_percent > 20
+                            ? 'text-amber-500'
+                            : 'text-red-500'
                     )}
                   />
                   <span className="text-xs text-muted-foreground">
-                    {freezer.battery_percent ?? '-'}%
+                    {freezer.battery_percent ?? '-'}{freezer.battery_percent == null ? '' : '%'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1 text-muted-foreground">
-                  <NetworkBars value={freezer.network_signal || 0} />
+                  <NetworkBars value={freezer.network_signal ?? 0} />
                 </div>
               </div>
             </div>
@@ -121,7 +126,7 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
                 value={freezer.battery_percent}
                 unit="%"
                 label="Battery"
-                danger={(freezer.battery_percent ?? 100) < 30}
+                danger={freezer.battery_percent != null && freezer.battery_percent < 30}
               />
               <MetricCell
                 value={freezer.network_signal}
@@ -142,7 +147,7 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
                 label="Consumption"
               />
               <MetricCell
-                value={freezer.energy_generation != null ? parseFloat(freezer.energy_generation.toFixed(2)) : null}
+                value={fmt(freezer.energy_generation)}
                 unit="kWh"
                 label="Energy Gen"
               />
@@ -161,7 +166,7 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
             <Separator />
             <StatRow
               icon={Zap}
-              value={freezer.energy_generation != null ? parseFloat(freezer.energy_generation.toFixed(3)) : null}
+              value={fmt(freezer.energy_generation, 3)}
               unit="kWh"
               label="Energy generation"
               date={dateLabel}
@@ -169,7 +174,7 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
             <Separator />
             <StatRow
               icon={Zap}
-              value={freezer.energy_consumption != null ? parseFloat(freezer.energy_consumption.toFixed(3)) : null}
+              value={fmt(freezer.energy_consumption, 3)}
               unit="kWh"
               label="Energy consumption"
               date={dateLabel}
@@ -181,6 +186,12 @@ export default function FreezerInfoSidebar({ freezer, onClose, onViewOnMap }) {
               unit=""
               label="Serial number"
             />
+            {freezer.chip_mac && (
+              <>
+                <Separator />
+                <StatRow icon={Hash} value={freezer.chip_mac} unit="" label="Chip MAC" />
+              </>
+            )}
           </div>
 
           <div className="h-4" />
