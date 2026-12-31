@@ -1,134 +1,45 @@
-import { useState, useCallback } from 'react';
-import Header from './components/Header';
-import MapView from './components/MapView';
-import VansListModal from './components/VansListModal';
-import FreezerListModal from './components/FreezerListModal';
-import { useSensorDataRealtime } from './hooks/useSensorDataRealtime';
-import { useFreezerData } from './hooks/useFreezerData';
-import Login from './components/Login';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { homePathFor } from '@/lib/auth';
+import { RedirectIfAuthed, RequireRole } from '@/components/RouteGuards';
+import Login from '@/components/Login';
+import Register from '@/components/Register';
+import ClientShell from '@/shells/ClientShell';
+import AdminShell from '@/shells/AdminShell';
+import ClientHome from '@/pages/client/ClientHome';
+import ClientFreezerDetail from '@/pages/client/ClientFreezerDetail';
+import ClientMap from '@/pages/client/ClientMap';
+import Account from '@/pages/client/Account';
 
-// Fallback freezer API token from Vercel env, used only when a user's own
-// freezer login fails (the freezer API has its own separate user database).
-// Only applied after a successful van login (see handleLogin) — never used
-// to fetch freezer data before the user has authenticated at all.
-const FREEZER_TOKEN_FALLBACK = import.meta.env.VITE_FREEZER_TOKEN || null;
+function HomeRedirect() {
+  const { session, role } = useAuth();
+  return <Navigate to={session ? homePathFor(role) : '/login'} replace />;
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('maps');
-  const [selectedVan, setSelectedVan] = useState(null);
-  const [selectedFreezer, setSelectedFreezer] = useState(null);
-
-  // Manage auth state
-  const [token, setToken] = useState(() => localStorage.getItem('auth_token') || null);
-  const [freezerToken, setFreezerToken] = useState(
-    () => localStorage.getItem('freezer_auth_token') || null
-  );
-  const [freezerLoginError, setFreezerLoginError] = useState(null);
-
-  const handleLogin = (newToken, newFreezerToken, freezerAuthError) => {
-    localStorage.setItem('auth_token', newToken);
-    setToken(newToken);
-
-    // Van login just succeeded. Prefer the real per-user freezer token; fall
-    // back to the shared Vercel-env token so freezer data is still available
-    // when the freezer login fails.
-    const resolvedFreezerToken = newFreezerToken || FREEZER_TOKEN_FALLBACK;
-    if (resolvedFreezerToken) {
-      localStorage.setItem('freezer_auth_token', resolvedFreezerToken);
-      setFreezerToken(resolvedFreezerToken);
-      setFreezerLoginError(null);
-    } else {
-      // Clear any stale token from a previous session so we don't keep using
-      // freezer credentials this login attempt couldn't re-establish.
-      localStorage.removeItem('freezer_auth_token');
-      setFreezerToken(null);
-      setFreezerLoginError(freezerAuthError || null);
-    }
-  };
-
-  // The freezer API rejected our token: drop only the freezer session (the
-  // van session stays valid) and say why.
-  const handleFreezerUnauthorized = useCallback(() => {
-    localStorage.removeItem('freezer_auth_token');
-    setFreezerToken(null);
-    setFreezerLoginError('Freezer session expired — sign in again');
-  }, []);
-
-  const handleLogout = () => {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('freezer_auth_token');
-    setToken(null);
-    setFreezerToken(null);
-    setFreezerLoginError(null);
-  };
-
-  const { vans, connected: vansConnected, error: vansError } = useSensorDataRealtime(token);
-  const { freezers, connected: freezersConnected, error: freezersError } = useFreezerData(freezerToken, {
-    onUnauthorized: handleFreezerUnauthorized,
-  });
-
-  const connection = {
-    vans: { connected: vansConnected, error: vansError },
-    freezers: {
-      connected: freezersConnected,
-      error: freezersError || freezerLoginError,
-      // The Freezers tab is always available, so its connection status
-      // should always be surfaced — not hidden just because the freezer
-      // login attempt failed and left us without a token.
-      enabled: true,
-    },
-  };
-
-  // Keep selections synced with latest data
-  const currentSelectedVan = selectedVan
-    ? vans[selectedVan.vehicle_plate_number] || selectedVan
-    : null;
-
-  const currentSelectedFreezer = selectedFreezer
-    ? freezers[selectedFreezer.device_id] || selectedFreezer
-    : null;
-
-  if (!token) {
-    return <Login onLogin={handleLogin} />;
-  }
-
   return (
-    <div className="flex flex-col h-full w-full bg-muted/30">
-      <Header activeTab={activeTab} onTabChange={setActiveTab} onLogout={handleLogout} connection={connection} />
+    <AuthProvider>
+      <Routes>
+        <Route element={<RedirectIfAuthed />}>
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+        </Route>
 
-      <main className="flex-1 relative overflow-hidden">
-        {/* Map always renders behind overlays */}
-        <MapView
-          vans={vans}
-          selectedVan={activeTab === 'maps' ? currentSelectedVan : null}
-          onSelectVan={(van) => { setSelectedVan(van); setSelectedFreezer(null); }}
-          freezers={freezers}
-          selectedFreezer={activeTab === 'maps' ? currentSelectedFreezer : null}
-          onSelectFreezer={(f) => { setSelectedFreezer(f); setSelectedVan(null); }}
-        />
+        <Route element={<RequireRole role="client" />}>
+          <Route element={<ClientShell />}>
+            <Route path="/freezers" element={<ClientHome />} />
+            <Route path="/freezers/:deviceId" element={<ClientFreezerDetail />} />
+            <Route path="/map" element={<ClientMap />} />
+            <Route path="/account" element={<Account />} />
+          </Route>
+        </Route>
 
-        {activeTab === 'vans' && (
-          <VansListModal
-            vans={vans}
-            token={token}
-            onSelectVan={(van) => { setSelectedVan(van); setSelectedFreezer(null); }}
-            onSwitchToMap={() => setActiveTab('maps')}
-          />
-        )}
+        <Route element={<RequireRole role="admin" />}>
+          <Route path="/admin/*" element={<AdminShell />} />
+        </Route>
 
-        {activeTab === 'fridges' && (
-          <FreezerListModal
-            freezers={freezers}
-            token={freezerToken}
-            onUnauthorized={handleFreezerUnauthorized}
-            onSelectFreezer={(f) => { setSelectedFreezer(f); setSelectedVan(null); }}
-            onSwitchToMap={() => setActiveTab('maps')}
-          />
-        )}
-
-
-      </main>
-
-    </div>
+        <Route path="*" element={<HomeRedirect />} />
+      </Routes>
+    </AuthProvider>
   );
 }

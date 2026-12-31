@@ -90,4 +90,19 @@ describe('VansListModal', () => {
     expect(onSelectVan).toHaveBeenCalledWith(vans['VAN-001']);
     expect(onSwitchToMap).toHaveBeenCalledTimes(1);
   });
+
+  it('says how long an attention van has been silent, with a single Attention badge', () => {
+    const quiet = {
+      'VAN-003': {
+        vehicle_plate_number: 'VAN-003',
+        status: 'attention',
+        last_seen: new Date(Date.now() - 7.5 * 60 * 1000).toISOString(),
+      },
+    };
+
+    render(<VansListModal vans={quiet} token="fake-token" onSelectVan={vi.fn()} onSwitchToMap={vi.fn()} />);
+
+    expect(screen.getByText(/No report for 7 min/)).toBeInTheDocument();
+    expect(screen.getAllByText('Attention')).toHaveLength(1);
+  });
 });

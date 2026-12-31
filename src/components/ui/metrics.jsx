@@ -79,12 +79,6 @@ export function StatusIndicator({ status }) {
       <Badge variant={c.variant} className="text-[11px] px-2 py-0">
         {c.label}
       </Badge>
-      {status === 'attention' && (
-        <span className="text-[10px] text-amber-500 flex items-center gap-1">
-          <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-pulse-dot" />
-          Attention
-        </span>
-      )}
     </div>
   );
 }

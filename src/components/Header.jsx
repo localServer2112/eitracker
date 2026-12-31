@@ -49,7 +49,7 @@ function ConnectionStatus({ connection }) {
 /* eslint-enable react/prop-types */
 
 // eslint-disable-next-line react/prop-types -- codebase does not use PropTypes; connection is a plain summary object, see src/hooks/useSensorDataRealtime.js
-export default function Header({ activeTab, onTabChange, onLogout, connection }) {
+export default function Header({ activeTab, onTabChange, onLogout, connection, tabs = TABS }) {
   return (
     <header className="relative z-50 flex items-center justify-between px-6 h-[64px] bg-[#111111] border-b border-white/5">
       {/* Brand */}
@@ -62,7 +62,7 @@ export default function Header({ activeTab, onTabChange, onLogout, connection })
 
       {/* Nav Tabs */}
       <nav className="absolute left-1/2 -translate-x-1/2 flex items-center gap-0.5 bg-[#1a1a1a] rounded-lg p-1 border border-white/5">
-        {TABS.map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => onTabChange(tab.id)}

@@ -215,10 +215,9 @@ export default function VansListModal({ vans, token, onSelectVan, onSwitchToMap 
                         <span className="text-sm font-bold text-foreground">
                           {van.vehicle_plate_number}
                         </span>
-                        {van.status === 'attention' && (
-                          <span className="text-[10px] text-amber-500 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-pulse-dot" />
-                            Attention
+                        {van.status === 'attention' && van.last_seen && (
+                          <span className="text-[10px] text-amber-600">
+                            · No report for {Math.floor((Date.now() - new Date(van.last_seen).getTime()) / 60000)} min
                           </span>
                         )}
                         {van.status === 'offline' && van.last_seen && (
